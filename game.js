@@ -44,18 +44,22 @@
       },
     ],
     level: 1,
-    levelTitle: 'Level 1 · Tutorial Room',
+    levelTitle: 'Level 1 · Fjord Alignment',
+    victory: false,
     emitters: [
-      { xRatio: 0.5, yRatio: 0.62, phase: 0 },
+      { xRatio: 0.36, yRatio: 0.62, phase: 0 },
+      { xRatio: 0.64, yRatio: 0.62, phase: Math.PI * 0.5 },
     ],
     splitters: [
-      { id: 1, xRatio: 0.5, yRatio: 0.62, defaultX: 0.5, defaultY: 0.62, vx: 0, vy: 0, r: 22, angle: 0, phaseMode: 0, pulse: 0 },
+      { id: 1, xRatio: 0.36, yRatio: 0.62, defaultX: 0.36, defaultY: 0.62, vx: 0, vy: 0, r: 21, angle: 0, phaseMode: 0, pulse: 0 },
+      { id: 2, xRatio: 0.64, yRatio: 0.62, defaultX: 0.64, defaultY: 0.62, vx: 0, vy: 0, r: 21, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
     ],
     selectedSplitterId: 1,
     draggingSplitterId: null,
     detector: { xRatio: 0.5, yRatio: 0.78 },
     targets: [
-      { id: 1, xRatio: 0.5, yRatio: 0.69, r: 18, progress: 0, cancelled: false, flash: 0 },
+      { id: 1, xRatio: 0.42, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
+      { id: 2, xRatio: 0.58, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
     ],
     paused: false,
     frictionMode: 'HIGH', // 'HIGH' (HIGH-FRICTION) or 'ZERO' (ZERO-FRICTION)
@@ -167,6 +171,7 @@
 
   function restartGame() {
     state.paused = false;
+    state.victory = false;
     state.draggingSplitterId = null;
     state.frictionFlash = 0;
     state.splitters.forEach((s, idx) => {
@@ -550,20 +555,27 @@
     updatePlayer(dt);
 
     // Update destructive ripple targets when interferometer cancels unwanted ripples
-    const interference = computeInterference(state.width, state.height, state.time);
-    for (const t of state.targets) {
-      if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 1.8);
-      if (t.cancelled) continue;
+    if (!state.victory) {
+      const interference = computeInterference(state.width, state.height, state.time);
+      for (const t of state.targets) {
+        if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 1.8);
+        if (t.cancelled) continue;
 
-      if (interference.mode === 'DESTRUCTIVE') {
-        t.progress = Math.min(1, t.progress + dt * 0.75);
-        if (t.progress >= 1) {
-          t.cancelled = true;
-          t.flash = 1;
-          showStatus(`Target #${t.id} ripple cancelled!`);
+        if (interference.mode === 'DESTRUCTIVE') {
+          t.progress = Math.min(1, t.progress + dt * 0.75);
+          if (t.progress >= 1) {
+            t.cancelled = true;
+            t.flash = 1;
+            showStatus(`Target #${t.id} ripple cancelled!`);
+          }
+        } else {
+          t.progress = Math.max(0, t.progress - dt * 0.25);
         }
-      } else {
-        t.progress = Math.max(0, t.progress - dt * 0.25);
+      }
+
+      if (state.targets.length > 0 && state.targets.every((t) => t.cancelled)) {
+        state.victory = true;
+        showStatus('All ripples cancelled! Level 1 complete!');
       }
     }
   }
@@ -1375,6 +1387,43 @@
     ctx.restore();
   }
 
+  function drawVictoryOverlay(width, height) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 22, 24, 0.72)';
+    ctx.fillRect(0, 0, width, height);
+
+    const cardW = 420;
+    const cardH = 190;
+    const x = (width - cardW) * 0.5;
+    const y = (height - cardH) * 0.5;
+
+    ctx.fillStyle = 'rgba(8, 34, 42, 0.94)';
+    ctx.strokeStyle = '#48f5c6';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, cardW, cardH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#48f5c6';
+    ctx.font = '700 30px system-ui, -apple-system, sans-serif';
+    ctx.fillText('LEVEL 1 COMPLETE!', width * 0.5, y + 58);
+
+    ctx.fillStyle = '#e6f4fa';
+    ctx.font = '15px system-ui, -apple-system, sans-serif';
+    ctx.fillText('All destructive fjord ripples cancelled.', width * 0.5, y + 96);
+
+    ctx.fillStyle = '#9dd8ea';
+    ctx.font = '13px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`Targets: ${state.targets.length} / ${state.targets.length}  ·  Friction: ${state.frictionMode}`, width * 0.5, y + 124);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Press R to play again', width * 0.5, y + 158);
+    ctx.restore();
+  }
+
   function drawPauseOverlay(width, height) {
     ctx.save();
     ctx.fillStyle = 'rgba(4, 15, 24, 0.62)';
@@ -1516,6 +1565,8 @@
 
     if (state.paused) {
       drawPauseOverlay(width, height);
+    } else if (state.victory) {
+      drawVictoryOverlay(width, height);
     }
   }
 
