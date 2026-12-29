@@ -23,6 +23,14 @@
       { xRatio: 0.36, yRatio: 0.62, phase: 0 },
       { xRatio: 0.64, yRatio: 0.62, phase: Math.PI * 0.5 },
     ],
+    splitters: [
+      { id: 1, xRatio: 0.36, yRatio: 0.62, r: 22, angle: 0, phaseMode: 0, pulse: 0 },
+      { id: 2, xRatio: 0.64, yRatio: 0.62, r: 22, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
+    ],
+    selectedSplitterId: 1,
+    paused: false,
+    statusMessage: '',
+    statusTimer: 0,
     snowflakes: Array.from({ length: 45 }, (_, i) => ({
       x: ((i * 73) % 100) / 100,
       y: ((i * 41) % 100) / 100,
@@ -111,6 +119,68 @@
     sizeEl.textContent = `${width} × ${height}`;
   }
 
+  function showStatus(msg) {
+    state.statusMessage = msg;
+    state.statusTimer = 1.6;
+  }
+
+  function restartGame() {
+    state.paused = false;
+    state.splitters[0].angle = 0;
+    state.splitters[0].phaseMode = 0;
+    state.splitters[0].pulse = 0;
+    state.splitters[1].angle = Math.PI * 0.25;
+    state.splitters[1].phaseMode = 1;
+    state.splitters[1].pulse = 0;
+    state.emitters[0].phase = 0;
+    state.emitters[1].phase = Math.PI * 0.5;
+    state.selectedSplitterId = 1;
+    resetPlayerToStart();
+    showStatus('Stage restarted');
+  }
+
+  function interactWithSplitter() {
+    const splitter = state.splitters.find((s) => s.id === state.selectedSplitterId);
+    if (!splitter) {
+      showStatus('Click a wave splitter to select it');
+      return;
+    }
+    splitter.angle += Math.PI * 0.25;
+    splitter.phaseMode = (splitter.phaseMode + 1) % 4;
+    splitter.pulse = 1;
+    const emitter = state.emitters[splitter.id - 1];
+    if (emitter) {
+      emitter.phase = splitter.phaseMode * Math.PI * 0.5;
+    }
+    showStatus(`Splitter #${splitter.id} rotated (${Math.round(((splitter.angle * 180) / Math.PI) % 360)}°)`);
+  }
+
+  function handleCanvasClick(event) {
+    if (state.paused) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = event.clientX - rect.left;
+    const my = event.clientY - rect.top;
+
+    let hit = null;
+    for (const s of state.splitters) {
+      const sx = state.width * s.xRatio;
+      const sy = state.height * s.yRatio;
+      const dist = Math.hypot(mx - sx, my - sy);
+      if (dist <= s.r + 14) {
+        hit = s;
+        break;
+      }
+    }
+
+    if (hit) {
+      state.selectedSplitterId = hit.id;
+      hit.pulse = 0.8;
+      showStatus(`Selected Splitter #${hit.id}`);
+    } else {
+      state.selectedSplitterId = null;
+    }
+  }
+
   function bindEvents() {
     window.addEventListener('resize', resizeCanvas);
 
@@ -125,24 +195,43 @@
       state.pointer.active = false;
     });
 
+    canvas.addEventListener('click', handleCanvasClick);
+
     window.addEventListener('keydown', (event) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(event.code)) {
         event.preventDefault();
       }
+      if (event.repeat && ['Escape', 'KeyR', 'KeyE', 'Space'].includes(event.code)) {
+        return;
+      }
+
+      if (event.code === 'Escape') {
+        state.paused = !state.paused;
+        return;
+      }
+      if (event.code === 'KeyR') {
+        restartGame();
+        return;
+      }
+      if (state.paused) return;
+
       if (event.code === 'ArrowLeft' || event.code === 'KeyA') state.input.left = true;
       if (event.code === 'ArrowRight' || event.code === 'KeyD') state.input.right = true;
-      if (event.code === 'ArrowUp' || event.code === 'KeyW' || event.code === 'Space') {
+      if (event.code === 'ArrowUp' || event.code === 'KeyW') {
         if (!state.input.jumpHeld) {
           state.input.jumpBufferTimer = 0.12;
         }
         state.input.jumpHeld = true;
+      }
+      if (event.code === 'KeyE' || event.code === 'Space') {
+        interactWithSplitter();
       }
     });
 
     window.addEventListener('keyup', (event) => {
       if (event.code === 'ArrowLeft' || event.code === 'KeyA') state.input.left = false;
       if (event.code === 'ArrowRight' || event.code === 'KeyD') state.input.right = false;
-      if (event.code === 'ArrowUp' || event.code === 'KeyW' || event.code === 'Space') {
+      if (event.code === 'ArrowUp' || event.code === 'KeyW') {
         state.input.jumpHeld = false;
         // Variable jump height when releasing early
         if (state.player.vy < -180) {
@@ -264,7 +353,26 @@
   }
 
   function update(dt) {
+    state.fpsFrames += 1;
+    state.fpsElapsed += dt;
+    if (state.fpsElapsed >= 0.5) {
+      const fps = Math.round(state.fpsFrames / state.fpsElapsed);
+      fpsEl.textContent = `FPS: ${fps}`;
+      state.fpsFrames = 0;
+      state.fpsElapsed = 0;
+    }
+
+    if (state.statusTimer > 0) {
+      state.statusTimer = Math.max(0, state.statusTimer - dt);
+    }
+
+    if (state.paused) return;
+
     state.time += dt;
+
+    for (const s of state.splitters) {
+      if (s.pulse > 0) s.pulse = Math.max(0, s.pulse - dt * 2.5);
+    }
 
     for (const flake of state.snowflakes) {
       flake.y += flake.speedY * dt;
@@ -277,15 +385,6 @@
     }
 
     updatePlayer(dt);
-
-    state.fpsFrames += 1;
-    state.fpsElapsed += dt;
-    if (state.fpsElapsed >= 0.5) {
-      const fps = Math.round(state.fpsFrames / state.fpsElapsed);
-      fpsEl.textContent = `FPS: ${fps}`;
-      state.fpsFrames = 0;
-      state.fpsElapsed = 0;
-    }
   }
 
   function drawSky(width, height, time) {
@@ -655,6 +754,75 @@
     ctx.restore();
   }
 
+  function drawSplitters(width, height) {
+    for (const s of state.splitters) {
+      const sx = width * s.xRatio;
+      const sy = height * s.yRatio;
+      const selected = s.id === state.selectedSplitterId;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      // Selection ring & interaction pulse
+      if (selected || s.pulse > 0) {
+        const ringR = s.r + 8 + s.pulse * 12;
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = selected
+          ? `rgba(92, 225, 230, ${(0.75 + s.pulse * 0.25).toFixed(2)})`
+          : `rgba(230, 244, 250, ${(s.pulse * 0.6).toFixed(2)})`;
+        ctx.lineWidth = selected ? 2.2 : 1.5;
+        ctx.stroke();
+      }
+
+      // Rotating prism diamond
+      ctx.rotate(s.angle);
+      ctx.beginPath();
+      ctx.moveTo(0, -s.r);
+      ctx.lineTo(s.r * 0.78, 0);
+      ctx.lineTo(0, s.r);
+      ctx.lineTo(-s.r * 0.78, 0);
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(-s.r, -s.r, s.r, s.r);
+      grad.addColorStop(0, selected ? '#e9fdff' : '#c6eef7');
+      grad.addColorStop(0.5, selected ? '#5ce1e6' : '#57a8c2');
+      grad.addColorStop(1, '#1c536e');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.strokeStyle = selected ? '#ffffff' : 'rgba(220, 246, 255, 0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Internal beam-splitter plane line
+      ctx.beginPath();
+      ctx.moveTo(-s.r * 0.55, 0);
+      ctx.lineTo(s.r * 0.55, 0);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  function drawPauseOverlay(width, height) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 15, 24, 0.62)';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e6f4fa';
+    ctx.font = '600 32px system-ui, -apple-system, sans-serif';
+    ctx.fillText('PAUSED', width * 0.5, height * 0.45);
+
+    ctx.fillStyle = '#9dd8ea';
+    ctx.font = '14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Press ESC to resume · Press R to restart', width * 0.5, height * 0.53);
+    ctx.restore();
+  }
+
   function render() {
     const { width, height, time, pointer, emitters } = state;
 
@@ -672,6 +840,9 @@
     }
     ctx.restore();
 
+    // Interactive wave splitters
+    drawSplitters(width, height);
+
     // Floating ice platforms sitting in the narrow fjord channel
     drawIcePlatforms(width, height, time);
 
@@ -682,7 +853,7 @@
     drawSnow(width, height);
 
     // Interactive pointer reticle to confirm input responsiveness
-    if (pointer.active) {
+    if (pointer.active && !state.paused) {
       ctx.beginPath();
       ctx.arc(pointer.x, pointer.y, 10, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(230, 244, 250, 0.55)';
@@ -691,10 +862,18 @@
     }
 
     // Subtle status label inside canvas
-    ctx.fillStyle = 'rgba(230, 244, 250, 0.72)';
+    ctx.fillStyle = 'rgba(230, 244, 250, 0.78)';
     ctx.font = '12px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('A/D or Arrows to move · W/Up/Space to jump', 16, height - 16);
+    const label =
+      state.statusTimer > 0 && state.statusMessage
+        ? state.statusMessage
+        : 'Click a prism to select · E/Space to rotate · ESC pause · R restart';
+    ctx.fillText(label, 16, height - 16);
+
+    if (state.paused) {
+      drawPauseOverlay(width, height);
+    }
   }
 
   function gameLoop(timestamp) {
