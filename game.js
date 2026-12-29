@@ -38,7 +38,56 @@
       { xRatio: 0.41, yRatio: 0.84, w: 80, h: 20, bobOffset: 4.4 },
       { xRatio: 0.61, yRatio: 0.86, w: 76, h: 19, bobOffset: 2.3 },
     ],
+    input: {
+      left: false,
+      right: false,
+      jumpHeld: false,
+      jumpBufferTimer: 0,
+    },
+    player: {
+      x: 480,
+      y: 320,
+      vx: 0,
+      vy: 0,
+      w: 22,
+      h: 34,
+      facing: 1,
+      grounded: false,
+      groundedPlatform: null,
+      coyoteTimer: 0,
+      scaleX: 1,
+      scaleY: 1,
+      initialized: false,
+    },
   };
+
+  function getPlatformRect(p, width, height, time) {
+    const cx = width * p.xRatio;
+    const bob = Math.sin(time * 1.6 + p.bobOffset) * 3.5;
+    const cy = height * p.yRatio + bob;
+    return {
+      cx,
+      cy,
+      left: cx - p.w * 0.5,
+      right: cx + p.w * 0.5,
+      top: cy - p.h * 0.45,
+      bottom: cy + p.h * 0.45,
+    };
+  }
+
+  function resetPlayerToStart() {
+    const startPlat = getPlatformRect(state.platforms[1], state.width, state.height, state.time);
+    state.player.x = startPlat.cx;
+    state.player.y = startPlat.top - state.player.h * 0.5;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.grounded = true;
+    state.player.groundedPlatform = state.platforms[1];
+    state.player.coyoteTimer = 0.1;
+    state.player.scaleX = 1;
+    state.player.scaleY = 1;
+    state.player.initialized = true;
+  }
 
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
@@ -75,6 +124,143 @@
     canvas.addEventListener('pointerleave', () => {
       state.pointer.active = false;
     });
+
+    window.addEventListener('keydown', (event) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(event.code)) {
+        event.preventDefault();
+      }
+      if (event.code === 'ArrowLeft' || event.code === 'KeyA') state.input.left = true;
+      if (event.code === 'ArrowRight' || event.code === 'KeyD') state.input.right = true;
+      if (event.code === 'ArrowUp' || event.code === 'KeyW' || event.code === 'Space') {
+        if (!state.input.jumpHeld) {
+          state.input.jumpBufferTimer = 0.12;
+        }
+        state.input.jumpHeld = true;
+      }
+    });
+
+    window.addEventListener('keyup', (event) => {
+      if (event.code === 'ArrowLeft' || event.code === 'KeyA') state.input.left = false;
+      if (event.code === 'ArrowRight' || event.code === 'KeyD') state.input.right = false;
+      if (event.code === 'ArrowUp' || event.code === 'KeyW' || event.code === 'Space') {
+        state.input.jumpHeld = false;
+        // Variable jump height when releasing early
+        if (state.player.vy < -180) {
+          state.player.vy *= 0.52;
+        }
+      }
+    });
+  }
+
+  function updatePlayer(dt) {
+    const p = state.player;
+    const { width, height, input, time } = state;
+
+    if (!p.initialized) {
+      resetPlayerToStart();
+      return;
+    }
+
+    const moveSpeed = 245;
+    const accel = p.grounded ? 2000 : 1400;
+    const decel = p.grounded ? 1900 : 650;
+    const gravity = 1150;
+    const jumpVelocity = -440;
+    const coyoteDuration = 0.11;
+
+    // Horizontal input & smooth velocity interpolation
+    const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (moveDir !== 0) {
+      p.facing = moveDir;
+      p.vx += moveDir * accel * dt;
+      if (Math.abs(p.vx) > moveSpeed) {
+        p.vx = Math.sign(p.vx) * moveSpeed;
+      }
+    } else {
+      const drop = decel * dt;
+      if (Math.abs(p.vx) <= drop) p.vx = 0;
+      else p.vx -= Math.sign(p.vx) * drop;
+    }
+
+    // Timers for responsive jumping
+    if (input.jumpBufferTimer > 0) input.jumpBufferTimer = Math.max(0, input.jumpBufferTimer - dt);
+    if (p.grounded) p.coyoteTimer = coyoteDuration;
+    else p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+
+    // Jump execution
+    if (input.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+      p.vy = jumpVelocity;
+      p.grounded = false;
+      p.groundedPlatform = null;
+      p.coyoteTimer = 0;
+      input.jumpBufferTimer = 0;
+      p.scaleX = 0.82;
+      p.scaleY = 1.2;
+    }
+
+    const prevBottom = p.y + p.h * 0.5;
+
+    // Gravity
+    p.vy += gravity * dt;
+    if (p.vy > 720) p.vy = 720;
+
+    // Move player
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Keep player inside single-screen horizontal bounds
+    const minX = p.w * 0.5 + 8;
+    const maxX = width - p.w * 0.5 - 8;
+    if (p.x < minX) {
+      p.x = minX;
+      if (p.vx < 0) p.vx = 0;
+    } else if (p.x > maxX) {
+      p.x = maxX;
+      if (p.vx > 0) p.vx = 0;
+    }
+
+    // Platform collision & bobbing carry
+    const wasGrounded = p.grounded;
+    const carriedPlatform = p.groundedPlatform;
+    let landed = false;
+
+    const newBottom = p.y + p.h * 0.5;
+    for (const plat of state.platforms) {
+      const rect = getPlatformRect(plat, width, height, time);
+      const horizOverlap = p.x + p.w * 0.36 > rect.left && p.x - p.w * 0.36 < rect.right;
+      if (!horizOverlap) continue;
+
+      const crossingTop = p.vy >= 0 && prevBottom <= rect.top + 10 && newBottom >= rect.top;
+      const stickingToCarried = wasGrounded && carriedPlatform === plat && p.vy >= 0 && Math.abs(newBottom - rect.top) < 16;
+
+      if (crossingTop || stickingToCarried) {
+        p.y = rect.top - p.h * 0.5;
+        if (!wasGrounded && p.vy > 140) {
+          p.scaleX = 1.22;
+          p.scaleY = 0.78;
+        }
+        p.vy = 0;
+        p.grounded = true;
+        p.groundedPlatform = plat;
+        landed = true;
+        break;
+      }
+    }
+
+    if (!landed) {
+      p.grounded = false;
+      p.groundedPlatform = null;
+    }
+
+    // Smoothly return squash-and-stretch to normal
+    const recover = Math.min(1, dt * 12);
+    p.scaleX += (1 - p.scaleX) * recover;
+    p.scaleY += (1 - p.scaleY) * recover;
+
+    // Respawn if fallen into the icy fjord
+    if (p.y - p.h > height + 10) {
+      resetPlayerToStart();
+    }
   }
 
   function update(dt) {
@@ -89,6 +275,8 @@
       if (flake.x > 1.02) flake.x = -0.02;
       if (flake.x < -0.02) flake.x = 1.02;
     }
+
+    updatePlayer(dt);
 
     state.fpsFrames += 1;
     state.fpsElapsed += dt;
@@ -402,6 +590,71 @@
     ctx.fill();
   }
 
+  function drawPlayer(time) {
+    const p = state.player;
+    if (!p.initialized) return;
+
+    ctx.save();
+    // Soft contact shadow when grounded
+    if (p.grounded) {
+      ctx.fillStyle = 'rgba(7, 24, 38, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + p.h * 0.5, 11, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pivot at the feet for clean squash-and-stretch
+    ctx.translate(p.x, p.y + p.h * 0.5);
+    ctx.scale(p.scaleX * p.facing, p.scaleY);
+
+    // Trailing cyan scarf
+    const scarfWave = Math.sin(time * 9) * 2.5;
+    ctx.strokeStyle = '#5ce1e6';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2, -19);
+    ctx.quadraticCurveTo(-11 - Math.abs(p.vx) * 0.025, -17 + scarfWave, -15 - Math.abs(p.vx) * 0.03, -12 + scarfWave);
+    ctx.stroke();
+
+    // Boots
+    const stride = p.grounded && Math.abs(p.vx) > 20 ? Math.sin(time * 14) * 3 : 0;
+    ctx.fillStyle = '#0f2330';
+    ctx.fillRect(-7 + stride, -6, 6, 6);
+    ctx.fillRect(1 - stride, -6, 6, 6);
+
+    // Winter parka torso
+    ctx.fillStyle = '#e86a4c';
+    ctx.beginPath();
+    ctx.roundRect(-9, -22, 18, 17, 5);
+    ctx.fill();
+
+    // Parka trim highlight
+    ctx.fillStyle = '#f8f1e7';
+    ctx.fillRect(-9, -10, 18, 3);
+
+    // Hood / head
+    ctx.fillStyle = '#e86a4c';
+    ctx.beginPath();
+    ctx.arc(0, -26, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fur hood rim
+    ctx.strokeStyle = '#f8f1e7';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(2.5, -26, 6.2, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.stroke();
+
+    // Glowing cyan goggles visor
+    ctx.fillStyle = '#5ce1e6';
+    ctx.beginPath();
+    ctx.roundRect(1, -29, 7.5, 4.5, 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render() {
     const { width, height, time, pointer, emitters } = state;
 
@@ -422,6 +675,9 @@
     // Floating ice platforms sitting in the narrow fjord channel
     drawIcePlatforms(width, height, time);
 
+    // Controllable Arctic explorer character
+    drawPlayer(time);
+
     // Gentle drifting arctic snow
     drawSnow(width, height);
 
@@ -438,7 +694,7 @@
     ctx.fillStyle = 'rgba(230, 244, 250, 0.72)';
     ctx.font = '12px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('Frozen fjord environment active · Single-screen stage', 16, height - 16);
+    ctx.fillText('A/D or Arrows to move · W/Up/Space to jump', 16, height - 16);
   }
 
   function gameLoop(timestamp) {
