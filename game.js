@@ -49,6 +49,7 @@
     icebergs: [],
     icebergWarnings: [],
     calvingTimer: 0,
+    frictionAutoTimer: 12,
     emitters: [
       { xRatio: 0.36, yRatio: 0.62, phase: 0 },
       { xRatio: 0.64, yRatio: 0.62, phase: Math.PI * 0.5 },
@@ -184,12 +185,40 @@
 
     if (state.level === 1) {
       state.levelTitle = 'Level 1 · Fjord Alignment';
+      state.waveSources = [
+        { id: 'A', xRatio: 0.27, yRatio: 0.67, direction: -0.08, phase: 0, strength: 1.0, wavelength: 34, speed: 52, color: '92, 225, 230' },
+        { id: 'B', xRatio: 0.73, yRatio: 0.67, direction: Math.PI + 0.08, phase: Math.PI * 0.6, strength: 0.85, wavelength: 34, speed: 52, color: '130, 200, 255' },
+      ];
+      state.emitters = [
+        { xRatio: 0.36, yRatio: 0.62, phase: 0 },
+        { xRatio: 0.64, yRatio: 0.62, phase: Math.PI * 0.5 },
+      ];
+      state.splitters = [
+        { id: 1, xRatio: 0.36, yRatio: 0.62, defaultX: 0.36, defaultY: 0.62, vx: 0, vy: 0, r: 21, angle: 0, phaseMode: 0, pulse: 0 },
+        { id: 2, xRatio: 0.64, yRatio: 0.62, defaultX: 0.64, defaultY: 0.62, vx: 0, vy: 0, r: 21, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
+      ];
       state.targets = [
         { id: 1, xRatio: 0.42, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
         { id: 2, xRatio: 0.58, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
       ];
     } else {
-      state.levelTitle = 'Level 2 · Calving Icebergs';
+      state.levelTitle = 'Level 2 · Advanced Fjord';
+      state.frictionAutoTimer = 12;
+      state.waveSources = [
+        { id: 'A', xRatio: 0.25, yRatio: 0.69, direction: -0.1, phase: 0, strength: 1.0, wavelength: 32, speed: 56, color: '92, 225, 230' },
+        { id: 'B', xRatio: 0.75, yRatio: 0.69, direction: Math.PI + 0.1, phase: Math.PI * 0.6, strength: 0.9, wavelength: 32, speed: 56, color: '130, 200, 255' },
+        { id: 'C', xRatio: 0.5, yRatio: 0.55, direction: Math.PI * 0.5, phase: Math.PI * 0.3, strength: 0.75, wavelength: 32, speed: 50, color: '116, 242, 206' },
+      ];
+      state.emitters = [
+        { xRatio: 0.33, yRatio: 0.63, phase: 0 },
+        { xRatio: 0.5, yRatio: 0.58, phase: Math.PI * 0.25 },
+        { xRatio: 0.67, yRatio: 0.63, phase: Math.PI * 0.5 },
+      ];
+      state.splitters = [
+        { id: 1, xRatio: 0.33, yRatio: 0.63, defaultX: 0.33, defaultY: 0.63, vx: 0, vy: 0, r: 20, angle: 0, phaseMode: 0, pulse: 0 },
+        { id: 2, xRatio: 0.5, yRatio: 0.58, defaultX: 0.5, defaultY: 0.58, vx: 0, vy: 0, r: 20, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
+        { id: 3, xRatio: 0.67, yRatio: 0.63, defaultX: 0.67, defaultY: 0.63, vx: 0, vy: 0, r: 20, angle: 0, phaseMode: 2, pulse: 0 },
+      ];
       state.targets = [
         { id: 1, xRatio: 0.39, yRatio: 0.6, r: 18, progress: 0, cancelled: false, flash: 0 },
         { id: 2, xRatio: 0.61, yRatio: 0.6, r: 18, progress: 0, cancelled: false, flash: 0 },
@@ -596,6 +625,13 @@
 
     // Moving calving icebergs (active only in Level 2) with pre-entry warnings
     if (state.level === 2) {
+      // Alternating friction rooms every 12 seconds
+      state.frictionAutoTimer -= dt;
+      if (state.frictionAutoTimer <= 0) {
+        toggleFrictionMode();
+        state.frictionAutoTimer = 12;
+      }
+
       state.calvingTimer -= dt;
       if (state.calvingTimer <= 0 && state.icebergs.length + state.icebergWarnings.length < 4) {
         state.calvingIndex = (state.calvingIndex || 0) + 1;
@@ -1516,7 +1552,11 @@
 
     ctx.fillStyle = '#c9e6f2';
     ctx.font = '10px system-ui, -apple-system, sans-serif';
-    ctx.fillText(isZero ? 'Sliding · Click or F' : 'Grippy · Click or F', x + w - 12, y + 36);
+    const sub =
+      state.level === 2
+        ? `${isZero ? 'Sliding' : 'Grippy'} · Auto: ${Math.ceil(state.frictionAutoTimer)}s`
+        : `${isZero ? 'Sliding' : 'Grippy'} · Click or F`;
+    ctx.fillText(sub, x + w - 12, y + 36);
     ctx.restore();
   }
 
