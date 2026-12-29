@@ -838,6 +838,76 @@
     ctx.restore();
   }
 
+  function drawSplitWavePaths(width, height, time) {
+    const splitSpread = 0.55; // radians between each divided path and the splitter axis
+    const pathLength = width * 0.28;
+
+    ctx.save();
+    for (const s of state.splitters) {
+      const sx = width * s.xRatio;
+      const sy = height * s.yRatio;
+      const selected = s.id === state.selectedSplitterId;
+
+      // Find nearest wave source feeding this splitter
+      let source = state.waveSources[0];
+      let bestDist = Infinity;
+      for (const src of state.waveSources) {
+        const d = Math.hypot(sx - width * src.xRatio, sy - height * src.yRatio);
+        if (d < bestDist) {
+          bestDist = d;
+          source = src;
+        }
+      }
+
+      const srcX = width * source.xRatio;
+      const srcY = height * source.yRatio;
+      const incomingAngle = Math.atan2(sy - srcY, sx - srcX);
+      const splitStrength = source.strength * 0.5;
+      const baseAngle = incomingAngle + s.angle * 0.5;
+
+      // Incoming wave segment from source to splitter
+      ctx.beginPath();
+      ctx.moveTo(srcX, srcY);
+      ctx.lineTo(sx, sy);
+      ctx.strokeStyle = `rgba(${source.color}, 0.28)`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -time * 36;
+      ctx.stroke();
+
+      // Divide incoming wave into two outgoing paths driven by splitter orientation
+      const outAngles = [baseAngle - splitSpread, baseAngle + splitSpread];
+      for (let i = 0; i < outAngles.length; i += 1) {
+        const angle = outAngles[i];
+        const ex = sx + Math.cos(angle) * pathLength;
+        const ey = sy + Math.sin(angle) * pathLength;
+
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.strokeStyle = selected
+          ? `rgba(140, 248, 255, ${(0.55 + splitStrength * 0.4).toFixed(2)})`
+          : `rgba(${source.color}, ${(0.35 + splitStrength * 0.35).toFixed(2)})`;
+        ctx.lineWidth = selected ? 2.8 : 2;
+        ctx.setLineDash([8, 6]);
+        ctx.lineDashOffset = -(time * 48 + s.phaseMode * 10 + i * 7);
+        ctx.stroke();
+
+        // Moving wave crest dot along each split path
+        const t = (time * 0.55 + s.phaseMode * 0.25 + i * 0.5) % 1;
+        const px = sx + (ex - sx) * t;
+        const py = sy + (ey - sy) * t;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = selected ? '#e9fdff' : `rgba(${source.color}, 0.9)`;
+        ctx.fill();
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   function drawSplitters(width, height) {
     const detX = width * state.detector.xRatio;
     const detY = height * state.detector.yRatio;
@@ -1024,6 +1094,14 @@
       drawWaveRings(ex, ey, time, emitter.phase, 'rgba(92, 225, 230, ALPHA)');
     }
     drawWaveSources(width, height, time);
+    ctx.restore();
+
+    // Divided incoming/outgoing wave paths (live-updated on splitter move/rotate)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, height * 0.52, width, height * 0.48);
+    ctx.clip();
+    drawSplitWavePaths(width, height, time);
     ctx.restore();
 
     // Interactive wave splitters
