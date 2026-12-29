@@ -49,9 +49,9 @@
       { xRatio: 0.66, yRatio: 0.63, phase: Math.PI * 0.5 },
     ],
     splitters: [
-      { id: 1, xRatio: 0.34, yRatio: 0.63, defaultX: 0.34, defaultY: 0.63, r: 21, angle: 0, phaseMode: 0, pulse: 0 },
-      { id: 2, xRatio: 0.5, yRatio: 0.57, defaultX: 0.5, defaultY: 0.57, r: 21, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
-      { id: 3, xRatio: 0.66, yRatio: 0.63, defaultX: 0.66, defaultY: 0.63, r: 21, angle: 0, phaseMode: 2, pulse: 0 },
+      { id: 1, xRatio: 0.34, yRatio: 0.63, defaultX: 0.34, defaultY: 0.63, vx: 0, vy: 0, r: 21, angle: 0, phaseMode: 0, pulse: 0 },
+      { id: 2, xRatio: 0.5, yRatio: 0.57, defaultX: 0.5, defaultY: 0.57, vx: 0, vy: 0, r: 21, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
+      { id: 3, xRatio: 0.66, yRatio: 0.63, defaultX: 0.66, defaultY: 0.63, vx: 0, vy: 0, r: 21, angle: 0, phaseMode: 2, pulse: 0 },
     ],
     selectedSplitterId: 1,
     draggingSplitterId: null,
@@ -62,6 +62,7 @@
     ],
     paused: false,
     frictionMode: 'HIGH', // 'HIGH' (HIGH-FRICTION) or 'ZERO' (ZERO-FRICTION)
+    frictionFlash: 0,
     statusMessage: '',
     statusTimer: 0,
     snowflakes: Array.from({ length: 45 }, (_, i) => ({
@@ -157,12 +158,25 @@
     state.statusTimer = 1.6;
   }
 
+  function toggleFrictionMode() {
+    state.frictionMode = state.frictionMode === 'HIGH' ? 'ZERO' : 'HIGH';
+    state.frictionFlash = 1;
+    showStatus(
+      state.frictionMode === 'HIGH'
+        ? 'Room state: HIGH-FRICTION (slow, stops quickly)'
+        : 'Room state: ZERO-FRICTION (continuous slide)'
+    );
+  }
+
   function restartGame() {
     state.paused = false;
     state.draggingSplitterId = null;
+    state.frictionFlash = 0;
     state.splitters.forEach((s, idx) => {
       s.xRatio = s.defaultX;
       s.yRatio = s.defaultY;
+      s.vx = 0;
+      s.vy = 0;
       s.angle = idx === 1 ? Math.PI * 0.25 : 0;
       s.phaseMode = idx;
       s.pulse = 0;
@@ -233,6 +247,12 @@
       const mx = event.clientX - rect.left;
       const my = event.clientY - rect.top;
 
+      // Click top-right friction badge to toggle room state
+      if (mx >= state.width - 202 && mx <= state.width - 16 && my >= 16 && my <= 64) {
+        toggleFrictionMode();
+        return;
+      }
+
       let hit = null;
       for (const s of state.splitters) {
         const sx = state.width * s.xRatio;
@@ -267,14 +287,19 @@
         const splitter = state.splitters.find((s) => s.id === state.draggingSplitterId);
         if (splitter) {
           // Clamp splitter movement inside the narrow fjord channel
-          const xRatio = Math.max(0.24, Math.min(0.76, mx / state.width));
-          const yRatio = Math.max(0.55, Math.min(0.88, my / state.height));
-          splitter.xRatio = xRatio;
-          splitter.yRatio = yRatio;
+          const targetX = Math.max(0.24, Math.min(0.76, mx / state.width));
+          const targetY = Math.max(0.55, Math.min(0.88, my / state.height));
+          const follow = state.frictionMode === 'HIGH' ? 0.45 : 0.9;
+          const nextX = splitter.xRatio + (targetX - splitter.xRatio) * follow;
+          const nextY = splitter.yRatio + (targetY - splitter.yRatio) * follow;
+          splitter.vx = (nextX - splitter.xRatio) * 18;
+          splitter.vy = (nextY - splitter.yRatio) * 18;
+          splitter.xRatio = nextX;
+          splitter.yRatio = nextY;
           const emitter = state.emitters[splitter.id - 1];
           if (emitter) {
-            emitter.xRatio = xRatio;
-            emitter.yRatio = yRatio;
+            emitter.xRatio = nextX;
+            emitter.yRatio = nextY;
           }
         }
       }
@@ -321,12 +346,7 @@
         interactWithSplitter();
       }
       if (event.code === 'KeyF') {
-        state.frictionMode = state.frictionMode === 'HIGH' ? 'ZERO' : 'HIGH';
-        showStatus(
-          state.frictionMode === 'HIGH'
-            ? 'Room state: HIGH-FRICTION (slow, stops quickly)'
-            : 'Room state: ZERO-FRICTION (continuous slide)'
-        );
+        toggleFrictionMode();
       }
     });
 
@@ -473,8 +493,51 @@
 
     state.time += dt;
 
+    if (state.frictionFlash > 0) {
+      state.frictionFlash = Math.max(0, state.frictionFlash - dt * 2.2);
+    }
+
     for (const s of state.splitters) {
       if (s.pulse > 0) s.pulse = Math.max(0, s.pulse - dt * 2.5);
+
+      if (state.draggingSplitterId !== s.id) {
+        if (Math.abs(s.vx) > 0.0005 || Math.abs(s.vy) > 0.0005) {
+          s.xRatio += s.vx * dt;
+          s.yRatio += s.vy * dt;
+
+          // Keep sliding splitters inside the narrow fjord channel with gentle wall bounce
+          if (s.xRatio < 0.24) {
+            s.xRatio = 0.24;
+            s.vx = Math.abs(s.vx);
+          } else if (s.xRatio > 0.76) {
+            s.xRatio = 0.76;
+            s.vx = -Math.abs(s.vx);
+          }
+          if (s.yRatio < 0.55) {
+            s.yRatio = 0.55;
+            s.vy = Math.abs(s.vy);
+          } else if (s.yRatio > 0.88) {
+            s.yRatio = 0.88;
+            s.vy = -Math.abs(s.vy);
+          }
+
+          if (state.frictionMode === 'HIGH') {
+            const damping = Math.max(0, 1 - dt * 10);
+            s.vx *= damping;
+            s.vy *= damping;
+            if (Math.hypot(s.vx, s.vy) < 0.005) {
+              s.vx = 0;
+              s.vy = 0;
+            }
+          }
+
+          const emitter = state.emitters[s.id - 1];
+          if (emitter) {
+            emitter.xRatio = s.xRatio;
+            emitter.yRatio = s.yRatio;
+          }
+        }
+      }
     }
 
     for (const flake of state.snowflakes) {
@@ -1243,13 +1306,28 @@
     }
   }
 
-  function drawFrictionBadge(width) {
+  function drawFrictionBadge(width, height) {
     const isZero = state.frictionMode === 'ZERO';
     const w = 186;
     const h = 48;
     const x = width - w - 16;
     const y = 16;
     const accent = isZero ? '92, 225, 230' : '255, 193, 102';
+
+    // Subtle full-screen flash & border tint on state switch
+    if (state.frictionFlash > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(${accent}, ${(state.frictionFlash * 0.16).toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+
+    // Active room border glow matching current friction state
+    ctx.save();
+    ctx.strokeStyle = `rgba(${accent}, ${isZero ? '0.28' : '0.18'})`;
+    ctx.lineWidth = isZero ? 4 : 2;
+    ctx.strokeRect(2, 2, width - 4, height - 4);
+    ctx.restore();
 
     ctx.save();
     ctx.fillStyle = 'rgba(7, 22, 34, 0.78)';
@@ -1267,7 +1345,7 @@
 
     ctx.fillStyle = '#c9e6f2';
     ctx.font = '10px system-ui, -apple-system, sans-serif';
-    ctx.fillText(isZero ? 'Sliding · Press F to switch' : 'Grippy · Press F to switch', x + w - 12, y + 36);
+    ctx.fillText(isZero ? 'Sliding · Click or F' : 'Grippy · Click or F', x + w - 12, y + 36);
     ctx.restore();
   }
 
@@ -1377,7 +1455,7 @@
     drawInterferenceHud(width, height, interference, time);
 
     // Current room friction state indicator (HIGH-FRICTION / ZERO-FRICTION)
-    drawFrictionBadge(width);
+    drawFrictionBadge(width, height);
 
     // Floating ice platforms sitting in the narrow fjord channel
     drawIcePlatforms(width, height, time);
