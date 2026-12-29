@@ -20,14 +20,18 @@
       active: false,
     },
     emitters: [
-      { xRatio: 0.36, yRatio: 0.62, phase: 0 },
-      { xRatio: 0.64, yRatio: 0.62, phase: Math.PI * 0.5 },
+      { xRatio: 0.34, yRatio: 0.63, phase: 0 },
+      { xRatio: 0.5, yRatio: 0.57, phase: Math.PI * 0.25 },
+      { xRatio: 0.66, yRatio: 0.63, phase: Math.PI * 0.5 },
     ],
     splitters: [
-      { id: 1, xRatio: 0.36, yRatio: 0.62, r: 22, angle: 0, phaseMode: 0, pulse: 0 },
-      { id: 2, xRatio: 0.64, yRatio: 0.62, r: 22, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
+      { id: 1, xRatio: 0.34, yRatio: 0.63, defaultX: 0.34, defaultY: 0.63, r: 21, angle: 0, phaseMode: 0, pulse: 0 },
+      { id: 2, xRatio: 0.5, yRatio: 0.57, defaultX: 0.5, defaultY: 0.57, r: 21, angle: Math.PI * 0.25, phaseMode: 1, pulse: 0 },
+      { id: 3, xRatio: 0.66, yRatio: 0.63, defaultX: 0.66, defaultY: 0.63, r: 21, angle: 0, phaseMode: 2, pulse: 0 },
     ],
     selectedSplitterId: 1,
+    draggingSplitterId: null,
+    detector: { xRatio: 0.5, yRatio: 0.78 },
     paused: false,
     statusMessage: '',
     statusTimer: 0,
@@ -126,14 +130,19 @@
 
   function restartGame() {
     state.paused = false;
-    state.splitters[0].angle = 0;
-    state.splitters[0].phaseMode = 0;
-    state.splitters[0].pulse = 0;
-    state.splitters[1].angle = Math.PI * 0.25;
-    state.splitters[1].phaseMode = 1;
-    state.splitters[1].pulse = 0;
-    state.emitters[0].phase = 0;
-    state.emitters[1].phase = Math.PI * 0.5;
+    state.draggingSplitterId = null;
+    state.splitters.forEach((s, idx) => {
+      s.xRatio = s.defaultX;
+      s.yRatio = s.defaultY;
+      s.angle = idx === 1 ? Math.PI * 0.25 : 0;
+      s.phaseMode = idx;
+      s.pulse = 0;
+      if (state.emitters[idx]) {
+        state.emitters[idx].xRatio = s.xRatio;
+        state.emitters[idx].yRatio = s.yRatio;
+        state.emitters[idx].phase = s.phaseMode * Math.PI * 0.5;
+      }
+    });
     state.selectedSplitterId = 1;
     resetPlayerToStart();
     showStatus('Stage restarted');
@@ -184,18 +193,69 @@
   function bindEvents() {
     window.addEventListener('resize', resizeCanvas);
 
+    canvas.addEventListener('pointerdown', (event) => {
+      if (state.paused) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = event.clientX - rect.left;
+      const my = event.clientY - rect.top;
+
+      let hit = null;
+      for (const s of state.splitters) {
+        const sx = state.width * s.xRatio;
+        const sy = state.height * s.yRatio;
+        if (Math.hypot(mx - sx, my - sy) <= s.r + 14) {
+          hit = s;
+          break;
+        }
+      }
+
+      if (hit) {
+        state.selectedSplitterId = hit.id;
+        state.draggingSplitterId = hit.id;
+        hit.pulse = 0.85;
+        canvas.setPointerCapture(event.pointerId);
+        showStatus(`Selected Splitter #${hit.id} · Drag to move`);
+      } else {
+        state.selectedSplitterId = null;
+        state.draggingSplitterId = null;
+      }
+    });
+
     canvas.addEventListener('pointermove', (event) => {
       const rect = canvas.getBoundingClientRect();
-      state.pointer.x = event.clientX - rect.left;
-      state.pointer.y = event.clientY - rect.top;
+      const mx = event.clientX - rect.left;
+      const my = event.clientY - rect.top;
+      state.pointer.x = mx;
+      state.pointer.y = my;
       state.pointer.active = true;
+
+      if (state.draggingSplitterId !== null && !state.paused) {
+        const splitter = state.splitters.find((s) => s.id === state.draggingSplitterId);
+        if (splitter) {
+          // Clamp splitter movement inside the narrow fjord channel
+          const xRatio = Math.max(0.24, Math.min(0.76, mx / state.width));
+          const yRatio = Math.max(0.55, Math.min(0.88, my / state.height));
+          splitter.xRatio = xRatio;
+          splitter.yRatio = yRatio;
+          const emitter = state.emitters[splitter.id - 1];
+          if (emitter) {
+            emitter.xRatio = xRatio;
+            emitter.yRatio = yRatio;
+          }
+        }
+      }
     });
 
+    const stopDragging = () => {
+      state.draggingSplitterId = null;
+    };
+
+    canvas.addEventListener('pointerup', stopDragging);
+    canvas.addEventListener('pointercancel', stopDragging);
     canvas.addEventListener('pointerleave', () => {
       state.pointer.active = false;
+      state.draggingSplitterId = null;
     });
-
-    canvas.addEventListener('click', handleCanvasClick);
 
     window.addEventListener('keydown', (event) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(event.code)) {
@@ -755,6 +815,45 @@
   }
 
   function drawSplitters(width, height) {
+    const detX = width * state.detector.xRatio;
+    const detY = height * state.detector.yRatio;
+
+    // Coherent beam guide lines linking each splitter to the detector
+    ctx.save();
+    for (const s of state.splitters) {
+      const sx = width * s.xRatio;
+      const sy = height * s.yRatio;
+      const selected = s.id === state.selectedSplitterId;
+
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(detX, detY);
+      ctx.strokeStyle = selected ? 'rgba(130, 245, 255, 0.72)' : 'rgba(92, 225, 230, 0.32)';
+      ctx.lineWidth = selected ? 2.6 : 1.6;
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -state.time * 24;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Central interferometer detector buoy
+    ctx.save();
+    ctx.translate(detX, detY);
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(14, 52, 74, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(140, 242, 255, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 5 + Math.sin(state.time * 3) * 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#7ef3ff';
+    ctx.fill();
+    ctx.restore();
+
+    // Individual movable wave splitters on floating ice-floe mounts
     for (const s of state.splitters) {
       const sx = width * s.xRatio;
       const sy = height * s.yRatio;
@@ -762,6 +861,15 @@
 
       ctx.save();
       ctx.translate(sx, sy);
+
+      // Small glacier-floe mount underneath the splitter
+      ctx.beginPath();
+      ctx.ellipse(0, s.r * 0.65, s.r * 1.15, s.r * 0.38, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(198, 242, 252, 0.52)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
       // Selection ring & interaction pulse
       if (selected || s.pulse > 0) {
