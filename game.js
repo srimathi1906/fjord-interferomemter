@@ -1923,6 +1923,84 @@
     window.requestAnimationFrame(gameLoop);
   }
 
+  function initMenus() {
+    const menus = {
+      title: document.getElementById('menu-title'),
+      levels: document.getElementById('menu-levels'),
+      instructions: document.getElementById('menu-instructions'),
+      pause: document.getElementById('menu-pause'),
+      victory: document.getElementById('menu-victory'),
+      gameover: document.getElementById('menu-gameover'),
+    };
+
+    const showMenu = (name) => {
+      Object.values(menus).forEach((el) => el && el.classList.add('hidden'));
+      if (name && menus[name]) menus[name].classList.remove('hidden');
+    };
+
+    const on = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', fn);
+    };
+
+    // Start on title screen with game paused behind it
+    state.paused = true;
+    showMenu('title');
+
+    on('btn-play', () => {
+      loadLevel(1);
+      showMenu(null);
+    });
+    on('btn-levels', () => showMenu('levels'));
+    on('btn-instructions', () => showMenu('instructions'));
+    on('btn-levels-back', () => showMenu('title'));
+    on('btn-instructions-back', () => showMenu('title'));
+
+    on('btn-level-1', () => { loadLevel(1); showMenu(null); });
+    on('btn-level-2', () => { loadLevel(2); showMenu(null); });
+    on('btn-level-3', () => { loadLevel(3); showMenu(null); });
+
+    on('btn-resume', () => {
+      state.paused = false;
+      showMenu(null);
+    });
+    on('btn-pause-restart', () => { restartGame(); showMenu(null); });
+    on('btn-pause-title', () => { state.paused = true; showMenu('title'); });
+
+    on('btn-next-level', () => {
+      const next = state.level >= 3 ? 1 : state.level + 1;
+      loadLevel(next);
+      showMenu(null);
+    });
+    on('btn-victory-restart', () => { restartGame(); showMenu(null); });
+    on('btn-victory-title', () => { state.paused = true; showMenu('title'); });
+
+    on('btn-gameover-restart', () => { restartGame(); showMenu(null); });
+    on('btn-gameover-title', () => { state.paused = true; showMenu('title'); });
+
+    // Sync ESC & R keys with HTML menu overlays
+    window.addEventListener('keydown', (event) => {
+      if (event.repeat) return;
+      if (event.code === 'Escape') {
+        if (state.paused) showMenu('pause');
+        else showMenu(null);
+      } else if (event.code === 'KeyR') {
+        showMenu(null);
+      }
+    });
+
+    // Periodically show Victory overlay when state.victory becomes true
+    setInterval(() => {
+      if (state.victory && menus.victory && menus.victory.classList.contains('hidden')) {
+        const titleEl = document.getElementById('victory-title');
+        const nextBtn = document.getElementById('btn-next-level');
+        if (titleEl) titleEl.textContent = `Level ${state.level} Complete!`;
+        if (nextBtn) nextBtn.textContent = state.level >= 3 ? 'Play Again (Level 1)' : `Next Level (Level ${state.level + 1})`;
+        showMenu('victory');
+      }
+    }, 200);
+  }
+
   function init() {
     if (!ctx) {
       console.error('Could not initialize 2D canvas context.');
@@ -1931,6 +2009,7 @@
 
     resizeCanvas();
     bindEvents();
+    initMenus();
     window.requestAnimationFrame(gameLoop);
   }
 

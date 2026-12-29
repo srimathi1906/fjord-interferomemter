@@ -21,6 +21,81 @@
 
     <main class="stage">
       <canvas id="game-canvas" width="960" height="540" aria-label="Fjord Interferometer puzzle canvas"></canvas>
+
+      <div id="menu-title" class="overlay">
+        <div class="menu-card">
+          <h2>Fjord Interferometer</h2>
+          <p class="menu-sub">Align wave splitters to cancel destructive fjord ripples.</p>
+          <div class="menu-actions">
+            <button id="btn-play" class="btn primary">Play</button>
+            <button id="btn-levels" class="btn">Level Select</button>
+            <button id="btn-instructions" class="btn">Instructions</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-levels" class="overlay hidden">
+        <div class="menu-card">
+          <h2>Select Level</h2>
+          <div class="menu-actions">
+            <button id="btn-level-1" class="btn primary">Level 1 &middot; Fjord Alignment</button>
+            <button id="btn-level-2" class="btn">Level 2 &middot; Advanced Fjord</button>
+            <button id="btn-level-3" class="btn">Level 3 &middot; Master Interferometer</button>
+            <button id="btn-levels-back" class="btn ghost">Back</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-instructions" class="overlay hidden">
+        <div class="menu-card">
+          <h2>Instructions</h2>
+          <ul class="instructions-list">
+            <li><strong>A / D</strong> or <strong>&larr; / &rarr;</strong> &mdash; Move explorer</li>
+            <li><strong>W / &uarr;</strong> &mdash; Jump between ice platforms</li>
+            <li><strong>Click &amp; Drag</strong> &mdash; Select &amp; move wave splitters</li>
+            <li><strong>E / Space</strong> &mdash; Rotate selected splitter</li>
+            <li><strong>F</strong> (or click badge) &mdash; Toggle friction state</li>
+            <li><strong>ESC</strong> &mdash; Pause &middot; <strong>R</strong> &mdash; Instant restart</li>
+          </ul>
+          <div class="menu-actions">
+            <button id="btn-instructions-back" class="btn primary">Back</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-pause" class="overlay hidden">
+        <div class="menu-card">
+          <h2>Paused</h2>
+          <div class="menu-actions">
+            <button id="btn-resume" class="btn primary">Resume</button>
+            <button id="btn-pause-restart" class="btn">Restart (R)</button>
+            <button id="btn-pause-title" class="btn ghost">Title Screen</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-victory" class="overlay hidden">
+        <div class="menu-card">
+          <h2 id="victory-title">Level Complete!</h2>
+          <p id="victory-sub" class="menu-sub">All destructive fjord ripples cancelled.</p>
+          <div class="menu-actions">
+            <button id="btn-next-level" class="btn primary">Next Level</button>
+            <button id="btn-victory-restart" class="btn">Restart (R)</button>
+            <button id="btn-victory-title" class="btn ghost">Title Screen</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-gameover" class="overlay hidden">
+        <div class="menu-card">
+          <h2>Game Over</h2>
+          <p class="menu-sub">Overwhelmed by the frozen fjord.</p>
+          <div class="menu-actions">
+            <button id="btn-gameover-restart" class="btn primary">Restart (R)</button>
+            <button id="btn-gameover-title" class="btn ghost">Title Screen</button>
+          </div>
+        </div>
+      </div>
     </main>
 
     <footer class="controls">
