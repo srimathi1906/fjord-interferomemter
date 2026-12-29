@@ -174,7 +174,7 @@
   }
 
   function loadLevel(levelNum) {
-    state.level = levelNum === 2 ? 2 : 1;
+    state.level = levelNum === 3 ? 3 : levelNum === 2 ? 2 : 1;
     state.paused = false;
     state.victory = false;
     state.draggingSplitterId = null;
@@ -201,7 +201,7 @@
         { id: 1, xRatio: 0.42, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
         { id: 2, xRatio: 0.58, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
       ];
-    } else {
+    } else if (state.level === 2) {
       state.levelTitle = 'Level 2 · Advanced Fjord';
       state.frictionAutoTimer = 12;
       state.waveSources = [
@@ -223,6 +223,30 @@
         { id: 1, xRatio: 0.39, yRatio: 0.6, r: 18, progress: 0, cancelled: false, flash: 0 },
         { id: 2, xRatio: 0.61, yRatio: 0.6, r: 18, progress: 0, cancelled: false, flash: 0 },
         { id: 3, xRatio: 0.5, yRatio: 0.71, r: 18, progress: 0, cancelled: false, flash: 0 },
+      ];
+    } else {
+      state.levelTitle = 'Level 3 · Master Interferometer';
+      state.frictionAutoTimer = 9;
+      state.waveSources = [
+        { id: 'A', xRatio: 0.24, yRatio: 0.68, direction: -0.08, phase: 0, strength: 1.0, wavelength: 30, speed: 58, color: '92, 225, 230' },
+        { id: 'B', xRatio: 0.76, yRatio: 0.68, direction: Math.PI + 0.08, phase: Math.PI * 0.75, strength: 0.95, wavelength: 30, speed: 58, color: '130, 200, 255' },
+        { id: 'C', xRatio: 0.5, yRatio: 0.54, direction: Math.PI * 0.5, phase: Math.PI * 0.4, strength: 0.8, wavelength: 30, speed: 54, color: '116, 242, 206' },
+      ];
+      state.emitters = [
+        { xRatio: 0.31, yRatio: 0.62, phase: 0 },
+        { xRatio: 0.5, yRatio: 0.58, phase: Math.PI * 0.5 },
+        { xRatio: 0.69, yRatio: 0.62, phase: Math.PI },
+      ];
+      state.splitters = [
+        { id: 1, xRatio: 0.31, yRatio: 0.62, defaultX: 0.31, defaultY: 0.62, vx: 0, vy: 0, r: 20, angle: Math.PI * 0.25, phaseMode: 0, pulse: 0 },
+        { id: 2, xRatio: 0.5, yRatio: 0.58, defaultX: 0.5, defaultY: 0.58, vx: 0, vy: 0, r: 20, angle: 0, phaseMode: 1, pulse: 0 },
+        { id: 3, xRatio: 0.69, yRatio: 0.62, defaultX: 0.69, defaultY: 0.62, vx: 0, vy: 0, r: 20, angle: Math.PI * 0.5, phaseMode: 2, pulse: 0 },
+      ];
+      state.targets = [
+        { id: 1, xRatio: 0.37, yRatio: 0.6, r: 17, progress: 0, cancelled: false, flash: 0 },
+        { id: 2, xRatio: 0.63, yRatio: 0.6, r: 17, progress: 0, cancelled: false, flash: 0 },
+        { id: 3, xRatio: 0.43, yRatio: 0.72, r: 17, progress: 0, cancelled: false, flash: 0 },
+        { id: 4, xRatio: 0.57, yRatio: 0.72, r: 17, progress: 0, cancelled: false, flash: 0 },
       ];
     }
 
@@ -417,7 +441,8 @@
         toggleFrictionMode();
       }
       if (event.code === 'KeyN') {
-        loadLevel(state.level === 1 ? 2 : 1);
+        const nextLevel = state.level >= 3 ? 1 : state.level + 1;
+        loadLevel(nextLevel);
       }
     });
 
@@ -623,13 +648,13 @@
 
     updatePlayer(dt);
 
-    // Moving calving icebergs (active only in Level 2) with pre-entry warnings
-    if (state.level === 2) {
-      // Alternating friction rooms every 12 seconds
+    // Moving calving icebergs (active in Level 2 & Level 3) with pre-entry warnings
+    if (state.level >= 2) {
+      // Alternating friction rooms (12s in Level 2, 9s in Level 3)
       state.frictionAutoTimer -= dt;
       if (state.frictionAutoTimer <= 0) {
         toggleFrictionMode();
-        state.frictionAutoTimer = 12;
+        state.frictionAutoTimer = state.level === 3 ? 9 : 12;
       }
 
       state.calvingTimer -= dt;
@@ -1091,7 +1116,7 @@
   }
 
   function isSegmentBlockedByIceberg(x1, y1, x2, y2, width, height) {
-    if (state.level !== 2 || state.icebergs.length === 0) return false;
+    if (state.level < 2 || state.icebergs.length === 0) return false;
     const dx = x2 - x1;
     const dy = y2 - y1;
     const lenSq = dx * dx + dy * dy;
