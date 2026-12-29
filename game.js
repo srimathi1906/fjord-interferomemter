@@ -47,6 +47,7 @@
     levelTitle: 'Level 1 · Fjord Alignment',
     victory: false,
     icebergs: [],
+    icebergWarnings: [],
     calvingTimer: 0,
     emitters: [
       { xRatio: 0.36, yRatio: 0.62, phase: 0 },
@@ -178,6 +179,7 @@
     state.draggingSplitterId = null;
     state.frictionFlash = 0;
     state.icebergs = [];
+    state.icebergWarnings = [];
     state.calvingTimer = 0.6;
 
     if (state.level === 1) {
@@ -592,13 +594,31 @@
 
     updatePlayer(dt);
 
-    // Moving calving icebergs (active only in Level 2)
+    // Moving calving icebergs (active only in Level 2) with pre-entry warnings
     if (state.level === 2) {
       state.calvingTimer -= dt;
-      if (state.calvingTimer <= 0 && state.icebergs.length < 4) {
+      if (state.calvingTimer <= 0 && state.icebergs.length + state.icebergWarnings.length < 4) {
         state.calvingIndex = (state.calvingIndex || 0) + 1;
-        spawnCalvingIceberg(state.calvingIndex);
-        state.calvingTimer = 2.6;
+        const idx = state.calvingIndex;
+        const fromLeft = idx % 2 === 0;
+        const laneY = idx % 3 === 0 ? 0.61 : idx % 3 === 1 ? 0.72 : 0.81;
+        state.icebergWarnings.push({
+          index: idx,
+          fromLeft,
+          yRatio: laneY,
+          timer: 1.2,
+          duration: 1.2,
+        });
+        state.calvingTimer = 2.8;
+      }
+
+      for (let i = state.icebergWarnings.length - 1; i >= 0; i -= 1) {
+        const w = state.icebergWarnings[i];
+        w.timer -= dt;
+        if (w.timer <= 0) {
+          spawnCalvingIceberg(w.index);
+          state.icebergWarnings.splice(i, 1);
+        }
       }
 
       for (let i = state.icebergs.length - 1; i >= 0; i -= 1) {
@@ -1034,6 +1054,26 @@
     ctx.restore();
   }
 
+  function isSegmentBlockedByIceberg(x1, y1, x2, y2, width, height) {
+    if (state.level !== 2 || state.icebergs.length === 0) return false;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1) return false;
+
+    for (const berg of state.icebergs) {
+      const bx = width * berg.xRatio;
+      const by = height * berg.yRatio;
+      const t = Math.max(0, Math.min(1, ((bx - x1) * dx + (by - y1) * dy) / lenSq));
+      const cx = x1 + t * dx;
+      const cy = y1 + t * dy;
+      if (Math.hypot(bx - cx, by - cy) < berg.w * 0.48) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function computeInterference(width, height, time) {
     const detX = width * state.detector.xRatio;
     const detY = height * state.detector.yRatio;
@@ -1042,11 +1082,17 @@
     let realSum = 0;
     let imagSum = 0;
     let maxPossible = 0;
+    let blockedCount = 0;
     const phases = [];
 
     for (const s of state.splitters) {
       const sx = width * s.xRatio;
       const sy = height * s.yRatio;
+      const blocked = isSegmentBlockedByIceberg(sx, sy, detX, detY, width, height);
+      if (blocked) {
+        blockedCount += 1;
+        continue;
+      }
       const dist = Math.hypot(detX - sx, detY - sy);
       const src = state.waveSources[Math.min(s.id - 1, state.waveSources.length - 1)];
       const amp = (src ? src.strength : 0.8) * 0.5;
@@ -1475,6 +1521,31 @@
   }
 
   function drawIcebergs(width, height, time) {
+    // Pre-entry warnings for upcoming calving icebergs
+    for (const w of state.icebergWarnings) {
+      const y = height * w.yRatio;
+      const edgeX = w.fromLeft ? width * 0.2 : width * 0.8;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 14);
+
+      ctx.save();
+      // Dashed lane preview showing the route that will be blocked
+      ctx.beginPath();
+      ctx.moveTo(width * 0.2, y);
+      ctx.lineTo(width * 0.8, y);
+      ctx.strokeStyle = `rgba(255, 193, 102, ${(0.18 + pulse * 0.24).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Warning badge at glacier edge
+      ctx.fillStyle = `rgba(255, 179, 71, ${(0.72 + pulse * 0.28).toFixed(3)})`;
+      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = w.fromLeft ? 'left' : 'right';
+      ctx.fillText('⚠ ICEBERG', edgeX + (w.fromLeft ? 8 : -8), y - 8);
+      ctx.restore();
+    }
+
     for (const berg of state.icebergs) {
       const bx = width * berg.xRatio;
       const by = height * berg.yRatio + Math.sin(time * 1.8 + berg.phase) * 3;
