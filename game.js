@@ -56,6 +56,10 @@
     selectedSplitterId: 1,
     draggingSplitterId: null,
     detector: { xRatio: 0.5, yRatio: 0.78 },
+    targets: [
+      { id: 1, xRatio: 0.42, yRatio: 0.61, r: 18, progress: 0, cancelled: false, flash: 0 },
+      { id: 2, xRatio: 0.58, yRatio: 0.61, r: 18, progress: 0, cancelled: false, flash: 0 },
+    ],
     paused: false,
     statusMessage: '',
     statusTimer: 0,
@@ -166,6 +170,11 @@
         state.emitters[idx].yRatio = s.yRatio;
         state.emitters[idx].phase = s.phaseMode * Math.PI * 0.5;
       }
+    });
+    state.targets.forEach((t) => {
+      t.progress = 0;
+      t.cancelled = false;
+      t.flash = 0;
     });
     state.selectedSplitterId = 1;
     resetPlayerToStart();
@@ -469,6 +478,24 @@
     }
 
     updatePlayer(dt);
+
+    // Update destructive ripple targets when interferometer cancels unwanted ripples
+    const interference = computeInterference(state.width, state.height, state.time);
+    for (const t of state.targets) {
+      if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 1.8);
+      if (t.cancelled) continue;
+
+      if (interference.mode === 'DESTRUCTIVE') {
+        t.progress = Math.min(1, t.progress + dt * 0.75);
+        if (t.progress >= 1) {
+          t.cancelled = true;
+          t.flash = 1;
+          showStatus(`Target #${t.id} ripple cancelled!`);
+        }
+      } else {
+        t.progress = Math.max(0, t.progress - dt * 0.25);
+      }
+    }
   }
 
   function drawSky(width, height, time) {
@@ -889,11 +916,96 @@
     return { amplitude: combinedAmp, deltaPhiDeg, mode, color };
   }
 
+  function drawTargets(width, height, time) {
+    for (const t of state.targets) {
+      const tx = width * t.xRatio;
+      const ty = height * t.yRatio;
+
+      ctx.save();
+      ctx.translate(tx, ty);
+
+      if (!t.cancelled) {
+        // Turbulent unwanted ripples radiating in the narrow channel
+        for (let i = 0; i < 3; i += 1) {
+          const phase = ((time * 1.4 + i * 0.33) % 1);
+          const rr = t.r * (0.7 + phase * 1.4);
+          const alpha = (1 - phase) * 0.55;
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 138, 101, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        // Core warning marker
+        ctx.beginPath();
+        ctx.arc(0, 0, t.r * 0.68, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(72, 24, 18, 0.72)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 158, 120, 0.9)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Cancellation progress arc while aligning to destructive interference
+        if (t.progress > 0) {
+          ctx.beginPath();
+          ctx.arc(0, 0, t.r + 5, -Math.PI * 0.5, -Math.PI * 0.5 + t.progress * Math.PI * 2);
+          ctx.strokeStyle = '#48f5c6';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = '#ffd5c2';
+        ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`T${t.id}`, 0, 3.5);
+      } else {
+        // Success burst ring when newly cancelled
+        if (t.flash > 0) {
+          const burstR = t.r + (1 - t.flash) * 34;
+          ctx.beginPath();
+          ctx.arc(0, 0, burstR, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(72, 245, 198, ${(t.flash * 0.85).toFixed(3)})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+
+        // Calm, cancelled target buoy
+        ctx.beginPath();
+        ctx.arc(0, 0, t.r * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(12, 68, 56, 0.78)';
+        ctx.fill();
+        ctx.strokeStyle = '#48f5c6';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Checkmark icon
+        ctx.beginPath();
+        ctx.moveTo(-5, 0.5);
+        ctx.lineTo(-1, 4.5);
+        ctx.lineTo(6, -4);
+        ctx.strokeStyle = '#e8fff8';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        ctx.fillStyle = '#48f5c6';
+        ctx.font = '700 9px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('CANCELLED', 0, -t.r - 4);
+      }
+
+      ctx.restore();
+    }
+  }
+
   function drawInterferenceHud(width, height, info, time) {
     const x = 16;
     const y = 16;
-    const w = 216;
-    const h = 72;
+    const w = 224;
+    const h = 88;
+    const cancelledCount = state.targets.filter((t) => t.cancelled).length;
 
     ctx.save();
     ctx.fillStyle = 'rgba(7, 22, 34, 0.78)';
@@ -912,10 +1024,12 @@
     ctx.fillStyle = '#dff6fc';
     ctx.font = '11px system-ui, -apple-system, sans-serif';
     ctx.fillText(`Δφ: ${info.deltaPhiDeg}°  ·  Amp: ${Math.round(info.amplitude * 100)}%`, x + 12, y + 38);
+    ctx.fillStyle = cancelledCount === state.targets.length ? '#48f5c6' : '#ffd5c2';
+    ctx.fillText(`Targets cancelled: ${cancelledCount} / ${state.targets.length}`, x + 12, y + 54);
 
     // Live combined sine waveform strip
     const waveX = x + 12;
-    const waveY = y + 55;
+    const waveY = y + 71;
     const waveW = w - 24;
     const waveAmp = 9 * Math.max(0.08, info.amplitude);
     ctx.beginPath();
@@ -1216,6 +1330,9 @@
 
     // Interactive wave splitters
     drawSplitters(width, height);
+
+    // Destructive ripple targets in the narrow fjord channel
+    drawTargets(width, height, time);
 
     // Simplified wave interference calculation & clear visual display
     const interference = computeInterference(width, height, time);
