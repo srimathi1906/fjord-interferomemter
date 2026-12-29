@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fjord Interferometer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="hud">
+      <div class="title-block">
+        <h1>Fjord Interferometer</h1>
+        <span class="subtitle">Phase 1 &middot; Core Setup</span>
+      </div>
+      <div class="stats">
+        <span id="fps-counter">FPS: --</span>
+        <span id="canvas-size">0 &times; 0</span>
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas id="game-canvas" width="960" height="540" aria-label="Fjord Interferometer puzzle canvas"></canvas>
+    </main>
+
+    <footer class="controls">
+      <p>Move cursor over the fjord to test the live canvas loop.</p>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
