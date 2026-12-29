@@ -6,6 +6,59 @@
   const fpsEl = document.getElementById('fps-counter');
   const sizeEl = document.getElementById('canvas-size');
 
+  let audioCtx = null;
+  function playSfx(type) {
+    try {
+      if (!audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      if (type === 'wave') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      } else if (type === 'cancel') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.exponentialRampToValueAtTime(990, now + 0.16);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc.start(now);
+        osc.stop(now + 0.34);
+      } else if (type === 'crack') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.18);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.23);
+      } else if (type === 'slide') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(220, now + 0.12);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      }
+    } catch (_) {
+      // Ignore audio errors when blocked by browser autoplay policy
+    }
+  }
+
   const state = {
     width: 960,
     height: 540,
@@ -166,6 +219,7 @@
   function toggleFrictionMode() {
     state.frictionMode = state.frictionMode === 'HIGH' ? 'ZERO' : 'HIGH';
     state.frictionFlash = 1;
+    playSfx('slide');
     showStatus(
       state.frictionMode === 'HIGH'
         ? 'Room state: HIGH-FRICTION (slow, stops quickly)'
@@ -272,6 +326,7 @@
   function spawnCalvingIceberg(index) {
     const fromLeft = index % 2 === 0;
     const laneY = index % 3 === 0 ? 0.61 : index % 3 === 1 ? 0.72 : 0.81;
+    playSfx('crack');
     state.icebergs.push({
       xRatio: fromLeft ? 0.2 : 0.8,
       yRatio: laneY,
@@ -301,6 +356,7 @@
     if (emitter) {
       emitter.phase = splitter.phaseMode * Math.PI * 0.5;
     }
+    playSfx('wave');
     showStatus(`Splitter #${splitter.id} rotated (${Math.round(((splitter.angle * 180) / Math.PI) % 360)}°)`);
   }
 
@@ -734,6 +790,7 @@
           if (t.progress >= 1) {
             t.cancelled = true;
             t.flash = 1;
+            playSfx('cancel');
             showStatus(`Target #${t.id} ripple cancelled!`);
           }
         } else {
