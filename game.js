@@ -61,6 +61,7 @@
       { id: 2, xRatio: 0.58, yRatio: 0.61, r: 18, progress: 0, cancelled: false, flash: 0 },
     ],
     paused: false,
+    frictionMode: 'HIGH', // 'HIGH' (HIGH-FRICTION) or 'ZERO' (ZERO-FRICTION)
     statusMessage: '',
     statusTimer: 0,
     snowflakes: Array.from({ length: 45 }, (_, i) => ({
@@ -319,6 +320,14 @@
       if (event.code === 'KeyE' || event.code === 'Space') {
         interactWithSplitter();
       }
+      if (event.code === 'KeyF') {
+        state.frictionMode = state.frictionMode === 'HIGH' ? 'ZERO' : 'HIGH';
+        showStatus(
+          state.frictionMode === 'HIGH'
+            ? 'Room state: HIGH-FRICTION (slow, stops quickly)'
+            : 'Room state: ZERO-FRICTION (continuous slide)'
+        );
+      }
     });
 
     window.addEventListener('keyup', (event) => {
@@ -343,9 +352,10 @@
       return;
     }
 
-    const moveSpeed = 245;
-    const accel = p.grounded ? 2000 : 1400;
-    const decel = p.grounded ? 1900 : 650;
+    const isZeroFriction = state.frictionMode === 'ZERO';
+    const moveSpeed = isZeroFriction ? 310 : 145;
+    const accel = isZeroFriction ? (p.grounded ? 520 : 420) : (p.grounded ? 1900 : 1200);
+    const decel = isZeroFriction ? 0 : (p.grounded ? 3400 : 900);
     const gravity = 1150;
     const jumpVelocity = -440;
     const coyoteDuration = 0.11;
@@ -1233,6 +1243,34 @@
     }
   }
 
+  function drawFrictionBadge(width) {
+    const isZero = state.frictionMode === 'ZERO';
+    const w = 186;
+    const h = 48;
+    const x = width - w - 16;
+    const y = 16;
+    const accent = isZero ? '92, 225, 230' : '255, 193, 102';
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 22, 34, 0.78)';
+    ctx.strokeStyle = `rgba(${accent}, 0.72)`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = `rgb(${accent})`;
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(isZero ? 'ZERO-FRICTION' : 'HIGH-FRICTION', x + w - 12, y + 20);
+
+    ctx.fillStyle = '#c9e6f2';
+    ctx.font = '10px system-ui, -apple-system, sans-serif';
+    ctx.fillText(isZero ? 'Sliding · Press F to switch' : 'Grippy · Press F to switch', x + w - 12, y + 36);
+    ctx.restore();
+  }
+
   function drawPauseOverlay(width, height) {
     ctx.save();
     ctx.fillStyle = 'rgba(4, 15, 24, 0.62)';
@@ -1337,6 +1375,9 @@
     // Simplified wave interference calculation & clear visual display
     const interference = computeInterference(width, height, time);
     drawInterferenceHud(width, height, interference, time);
+
+    // Current room friction state indicator (HIGH-FRICTION / ZERO-FRICTION)
+    drawFrictionBadge(width);
 
     // Floating ice platforms sitting in the narrow fjord channel
     drawIcePlatforms(width, height, time);
