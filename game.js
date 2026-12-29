@@ -19,6 +19,30 @@
       y: 270,
       active: false,
     },
+    waveSources: [
+      {
+        id: 'A',
+        xRatio: 0.27,
+        yRatio: 0.67,
+        direction: -0.08, // aimed right into the fjord channel
+        phase: 0,
+        strength: 1.0,
+        wavelength: 34,
+        speed: 52,
+        color: '92, 225, 230',
+      },
+      {
+        id: 'B',
+        xRatio: 0.73,
+        yRatio: 0.67,
+        direction: Math.PI + 0.08, // aimed left into the fjord channel
+        phase: Math.PI * 0.6,
+        strength: 0.85,
+        wavelength: 34,
+        speed: 52,
+        color: '130, 200, 255',
+      },
+    ],
     emitters: [
       { xRatio: 0.34, yRatio: 0.63, phase: 0 },
       { xRatio: 0.5, yRatio: 0.57, phase: Math.PI * 0.25 },
@@ -931,12 +955,65 @@
     ctx.restore();
   }
 
+  function drawWaveSources(width, height, time) {
+    for (const src of state.waveSources) {
+      const sx = width * src.xRatio;
+      const sy = height * src.yRatio;
+      const maxRange = width * 0.42 * src.strength;
+      const phaseOffset = (src.phase / (Math.PI * 2)) * src.wavelength;
+      const travel = (time * src.speed + phaseOffset) % src.wavelength;
+      const spread = 0.72; // directional cone half-angle into the channel
+
+      // Animated directional ripple crests
+      for (let r = travel; r < maxRange; r += src.wavelength) {
+        const falloff = Math.max(0, 1 - r / maxRange);
+        const alpha = falloff * 0.58 * src.strength;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, src.direction - spread, src.direction + spread);
+        ctx.strokeStyle = `rgba(${src.color}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.4 + falloff * 2.2 * src.strength;
+        ctx.stroke();
+      }
+
+      // Direction vector indicator arrow
+      const arrowLen = 22 + src.strength * 10;
+      const ax = sx + Math.cos(src.direction) * arrowLen;
+      const ay = sy + Math.sin(src.direction) * arrowLen;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ax, ay);
+      ctx.strokeStyle = `rgba(${src.color}, 0.85)`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Wave source buoy marker
+      const pulse = Math.sin(time * 4 + src.phase) * 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 9 + pulse * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${src.color}, 0.25)`;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${src.color}, 0.95)`;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Compact source label (ID + strength)
+      ctx.fillStyle = '#eafaff';
+      ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`S${src.id} (${Math.round(src.strength * 100)}%)`, sx, sy - 14);
+    }
+  }
+
   function render() {
     const { width, height, time, pointer, emitters } = state;
 
     drawBackground(width, height);
 
-    // Clip interference preview rings to the water channel below the horizon
+    // Clip interference preview rings and wave sources to the water channel below the horizon
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, height * 0.52, width, height * 0.48);
@@ -946,6 +1023,7 @@
       const ey = height * emitter.yRatio;
       drawWaveRings(ex, ey, time, emitter.phase, 'rgba(92, 225, 230, ALPHA)');
     }
+    drawWaveSources(width, height, time);
     ctx.restore();
 
     // Interactive wave splitters
