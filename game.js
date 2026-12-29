@@ -46,6 +46,8 @@
     level: 1,
     levelTitle: 'Level 1 · Fjord Alignment',
     victory: false,
+    icebergs: [],
+    calvingTimer: 0,
     emitters: [
       { xRatio: 0.36, yRatio: 0.62, phase: 0 },
       { xRatio: 0.64, yRatio: 0.62, phase: Math.PI * 0.5 },
@@ -169,11 +171,30 @@
     );
   }
 
-  function restartGame() {
+  function loadLevel(levelNum) {
+    state.level = levelNum === 2 ? 2 : 1;
     state.paused = false;
     state.victory = false;
     state.draggingSplitterId = null;
     state.frictionFlash = 0;
+    state.icebergs = [];
+    state.calvingTimer = 0.6;
+
+    if (state.level === 1) {
+      state.levelTitle = 'Level 1 · Fjord Alignment';
+      state.targets = [
+        { id: 1, xRatio: 0.42, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
+        { id: 2, xRatio: 0.58, yRatio: 0.63, r: 18, progress: 0, cancelled: false, flash: 0 },
+      ];
+    } else {
+      state.levelTitle = 'Level 2 · Calving Icebergs';
+      state.targets = [
+        { id: 1, xRatio: 0.39, yRatio: 0.6, r: 18, progress: 0, cancelled: false, flash: 0 },
+        { id: 2, xRatio: 0.61, yRatio: 0.6, r: 18, progress: 0, cancelled: false, flash: 0 },
+        { id: 3, xRatio: 0.5, yRatio: 0.71, r: 18, progress: 0, cancelled: false, flash: 0 },
+      ];
+    }
+
     state.splitters.forEach((s, idx) => {
       s.xRatio = s.defaultX;
       s.yRatio = s.defaultY;
@@ -188,14 +209,28 @@
         state.emitters[idx].phase = s.phaseMode * Math.PI * 0.5;
       }
     });
-    state.targets.forEach((t) => {
-      t.progress = 0;
-      t.cancelled = false;
-      t.flash = 0;
-    });
     state.selectedSplitterId = 1;
     resetPlayerToStart();
-    showStatus('Stage restarted');
+    showStatus(`${state.levelTitle}`);
+  }
+
+  function spawnCalvingIceberg(index) {
+    const fromLeft = index % 2 === 0;
+    const laneY = index % 3 === 0 ? 0.61 : index % 3 === 1 ? 0.72 : 0.81;
+    state.icebergs.push({
+      xRatio: fromLeft ? 0.2 : 0.8,
+      yRatio: laneY,
+      vxRatio: fromLeft ? 0.085 : -0.085,
+      w: 44 + (index % 2) * 14,
+      h: 22 + (index % 2) * 6,
+      flash: 1,
+      fromLeft,
+      phase: index * 1.4,
+    });
+  }
+
+  function restartGame() {
+    loadLevel(state.level);
   }
 
   function interactWithSplitter() {
@@ -349,6 +384,9 @@
       }
       if (event.code === 'KeyF') {
         toggleFrictionMode();
+      }
+      if (event.code === 'KeyN') {
+        loadLevel(state.level === 1 ? 2 : 1);
       }
     });
 
@@ -553,6 +591,55 @@
     }
 
     updatePlayer(dt);
+
+    // Moving calving icebergs (active only in Level 2)
+    if (state.level === 2) {
+      state.calvingTimer -= dt;
+      if (state.calvingTimer <= 0 && state.icebergs.length < 4) {
+        state.calvingIndex = (state.calvingIndex || 0) + 1;
+        spawnCalvingIceberg(state.calvingIndex);
+        state.calvingTimer = 2.6;
+      }
+
+      for (let i = state.icebergs.length - 1; i >= 0; i -= 1) {
+        const berg = state.icebergs[i];
+        berg.xRatio += berg.vxRatio * dt;
+        if (berg.flash > 0) berg.flash = Math.max(0, berg.flash - dt * 2.2);
+
+        const bx = state.width * berg.xRatio;
+        const by = state.height * berg.yRatio + Math.sin(state.time * 1.8 + berg.phase) * 3;
+        const hw = berg.w * 0.5;
+        const hh = berg.h * 0.5;
+
+        // Collision with player (gentle knockback)
+        const p = state.player;
+        if (
+          p.x + p.w * 0.4 > bx - hw &&
+          p.x - p.w * 0.4 < bx + hw &&
+          p.y + p.h * 0.4 > by - hh &&
+          p.y - p.h * 0.4 < by + hh
+        ) {
+          p.vx = Math.sign(berg.vxRatio) * 190;
+          p.vy = -140;
+          p.grounded = false;
+        }
+
+        // Collision with wave splitters (nudges splitter along the channel)
+        for (const s of state.splitters) {
+          const sx = state.width * s.xRatio;
+          const sy = state.height * s.yRatio;
+          if (Math.hypot(sx - bx, sy - by) < hw + s.r * 0.8) {
+            s.vx = berg.vxRatio * 1.1;
+            s.pulse = 0.7;
+          }
+        }
+
+        // Remove once drifted past opposite glacier edge
+        if (berg.xRatio < 0.14 || berg.xRatio > 0.86) {
+          state.icebergs.splice(i, 1);
+        }
+      }
+    }
 
     // Update destructive ripple targets when interferometer cancels unwanted ripples
     if (!state.victory) {
@@ -1387,6 +1474,57 @@
     ctx.restore();
   }
 
+  function drawIcebergs(width, height, time) {
+    for (const berg of state.icebergs) {
+      const bx = width * berg.xRatio;
+      const by = height * berg.yRatio + Math.sin(time * 1.8 + berg.phase) * 3;
+      const hw = berg.w * 0.5;
+      const hh = berg.h * 0.5;
+
+      ctx.save();
+      ctx.translate(bx, by);
+
+      // Calving detachment ripple flash
+      if (berg.flash > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, hw + (1 - berg.flash) * 26, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(220, 248, 255, ${(berg.flash * 0.7).toFixed(3)})`;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+
+      // Submerged translucent base
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.85, hh * 0.15);
+      ctx.lineTo(-hw * 0.6, hh * 1.25);
+      ctx.lineTo(hw * 0.65, hh * 1.15);
+      ctx.lineTo(hw * 0.88, hh * 0.15);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(72, 178, 210, 0.38)';
+      ctx.fill();
+
+      // Jagged calving iceberg body
+      ctx.beginPath();
+      ctx.moveTo(-hw, hh * 0.25);
+      ctx.lineTo(-hw * 0.55, -hh);
+      ctx.lineTo(0, -hh * 0.55);
+      ctx.lineTo(hw * 0.48, -hh * 1.1);
+      ctx.lineTo(hw, hh * 0.2);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(-hw, -hh, hw, hh);
+      grad.addColorStop(0, '#eefaff');
+      grad.addColorStop(0.55, '#9ad7ea');
+      grad.addColorStop(1, '#3b7b99');
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   function drawVictoryOverlay(width, height) {
     ctx.save();
     ctx.fillStyle = 'rgba(4, 22, 24, 0.72)';
@@ -1420,7 +1558,11 @@
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '600 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Press R to play again', width * 0.5, y + 158);
+    ctx.fillText(
+      state.level === 1 ? 'Press N for Level 2 · Press R to replay' : 'Press R to replay · Press N for Level 1',
+      width * 0.5,
+      y + 158
+    );
     ctx.restore();
   }
 
@@ -1534,6 +1676,9 @@
 
     // Level 1 tutorial guidance banner
     drawTutorialBanner(width);
+
+    // Moving calving icebergs (Level 2)
+    drawIcebergs(width, height, time);
 
     // Floating ice platforms sitting in the narrow fjord channel
     drawIcePlatforms(width, height, time);
