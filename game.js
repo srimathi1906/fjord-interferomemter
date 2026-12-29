@@ -838,6 +838,116 @@
     ctx.restore();
   }
 
+  function computeInterference(width, height, time) {
+    const detX = width * state.detector.xRatio;
+    const detY = height * state.detector.yRatio;
+    const wavelength = 34;
+
+    let realSum = 0;
+    let imagSum = 0;
+    let maxPossible = 0;
+    const phases = [];
+
+    for (const s of state.splitters) {
+      const sx = width * s.xRatio;
+      const sy = height * s.yRatio;
+      const dist = Math.hypot(detX - sx, detY - sy);
+      const src = state.waveSources[Math.min(s.id - 1, state.waveSources.length - 1)];
+      const amp = (src ? src.strength : 0.8) * 0.5;
+      const totalPhase =
+        (dist / wavelength) * Math.PI * 2 +
+        s.phaseMode * Math.PI * 0.5 +
+        (src ? src.phase : 0) -
+        time * 2.2;
+
+      realSum += Math.cos(totalPhase) * amp;
+      imagSum += Math.sin(totalPhase) * amp;
+      maxPossible += amp;
+      phases.push(((totalPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2));
+    }
+
+    const combinedAmp = maxPossible > 0 ? Math.hypot(realSum, imagSum) / maxPossible : 0;
+
+    // Phase difference between first two overlapping paths (0° to 180°)
+    let deltaPhiDeg = 0;
+    if (phases.length >= 2) {
+      let diff = Math.abs(phases[0] - phases[1]);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      deltaPhiDeg = Math.round((diff * 180) / Math.PI);
+    }
+
+    let mode = 'PARTIAL';
+    let color = '92, 225, 230';
+    if (combinedAmp >= 0.65) {
+      mode = 'CONSTRUCTIVE';
+      color = '72, 245, 198';
+    } else if (combinedAmp <= 0.35) {
+      mode = 'DESTRUCTIVE';
+      color = '255, 138, 101';
+    }
+
+    return { amplitude: combinedAmp, deltaPhiDeg, mode, color };
+  }
+
+  function drawInterferenceHud(width, height, info, time) {
+    const x = 16;
+    const y = 16;
+    const w = 216;
+    const h = 72;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 22, 34, 0.78)';
+    ctx.strokeStyle = `rgba(${info.color}, 0.65)`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = `rgb(${info.color})`;
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(info.mode, x + 12, y + 20);
+
+    ctx.fillStyle = '#dff6fc';
+    ctx.font = '11px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`Δφ: ${info.deltaPhiDeg}°  ·  Amp: ${Math.round(info.amplitude * 100)}%`, x + 12, y + 38);
+
+    // Live combined sine waveform strip
+    const waveX = x + 12;
+    const waveY = y + 55;
+    const waveW = w - 24;
+    const waveAmp = 9 * Math.max(0.08, info.amplitude);
+    ctx.beginPath();
+    for (let i = 0; i <= waveW; i += 4) {
+      const px = waveX + i;
+      const py = waveY + Math.sin(i * 0.11 - time * 5.2) * waveAmp;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = `rgb(${info.color})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    // Glowing feedback ring around the central detector buoy
+    const detX = width * state.detector.xRatio;
+    const detY = height * state.detector.yRatio;
+    const pulseR = 19 + info.amplitude * 16 + Math.sin(time * 4.5) * 3;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(detX, detY, pulseR, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${info.color}, ${(0.35 + info.amplitude * 0.5).toFixed(2)})`;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    ctx.fillStyle = `rgb(${info.color})`;
+    ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(info.mode, detX, detY + 29);
+    ctx.restore();
+  }
+
   function drawSplitWavePaths(width, height, time) {
     const splitSpread = 0.55; // radians between each divided path and the splitter axis
     const pathLength = width * 0.28;
@@ -1106,6 +1216,10 @@
 
     // Interactive wave splitters
     drawSplitters(width, height);
+
+    // Simplified wave interference calculation & clear visual display
+    const interference = computeInterference(width, height, time);
+    drawInterferenceHud(width, height, interference, time);
 
     // Floating ice platforms sitting in the narrow fjord channel
     drawIcePlatforms(width, height, time);
